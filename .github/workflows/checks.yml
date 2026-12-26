@@ -1,0 +1,54 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Compilation de tous les scripts
+        shell: bash
+        run: |
+          python -m py_compile install.py doan_repatch.py doan_autopatch.py doan_selftest.py
+          echo "syntaxe OK"
+
+      - name: Les scripts s'importent sans Doan installé
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import importlib.util, pathlib
+          for name in ("doan_repatch.py", "doan_autopatch.py", "doan_selftest.py"):
+              spec = importlib.util.spec_from_file_location("m", name)
+              module = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(module)   # ne doit rien exécuter
+              print(name, "importable")
+          EOF
+
+      - name: Aide disponible partout
+        shell: bash
+        run: |
+          python doan_repatch.py --help
+          python doan_autopatch.py --help || true
+          python install.py --help
+
+      - name: Détection d'un Doan absent échoue proprement
+        shell: bash
+        run: |
+          set +e
+          out=$(python doan_repatch.py --resources /nonexistent/resources --check 2>&1)
+          code=$?
+          echo "$out"
+          test $code -ne 0 && echo "échec propre comme attendu"

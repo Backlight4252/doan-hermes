@@ -1,0 +1,16 @@
+# état local du patcheur
+.doan-hermes/
+*.pyc
+__pycache__/
+*.log
+
+# sauvegardes d'archives Doan (jamais versionnées : ce sont des binaires tiers)
+app.asar
+app.asar.original
+app.asar.unpacked/
+
+# éditeurs / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
