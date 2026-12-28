@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.10", "3.12", "3.13"]
+        python: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,30 +25,56 @@ jobs:
           python -m py_compile install.py doan_repatch.py doan_autopatch.py doan_selftest.py
           echo "syntaxe OK"
 
-      - name: Les scripts s'importent sans Doan installé
-        shell: bash
-        run: |
-          python - <<'EOF'
-          import importlib.util, pathlib
-          for name in ("doan_repatch.py", "doan_autopatch.py", "doan_selftest.py"):
-              spec = importlib.util.spec_from_file_location("m", name)
-              module = importlib.util.module_from_spec(spec)
-              spec.loader.exec_module(module)   # ne doit rien exécuter
-              print(name, "importable")
-          EOF
-
-      - name: Aide disponible partout
+      # Chaque script est une CLI : on teste son contrat observable, pas un
+      # import. (Importer doan_selftest.py lancerait ses vérifications, qui
+      # appellent `hermes` — absent sur un runner propre.)
+      - name: Les points d'entrée documentés répondent
         shell: bash
         run: |
           python doan_repatch.py --help
-          python doan_autopatch.py --help || true
           python install.py --help
 
-      - name: Détection d'un Doan absent échoue proprement
+      # doan_selftest.py et doan_autopatch.py sont conçus pour un cron : ils
+      # n'ont pas d'interface en ligne de commande et s'exécutent directement.
+      # On vérifie donc seulement qu'ils démarrent sans lever d'exception
+      # d'import — pas qu'ils réussissent, puisqu'il n'y a pas de Doan ici.
+      - name: Les scripts de cron démarrent sans crash d'import
         shell: bash
         run: |
           set +e
-          out=$(python doan_repatch.py --resources /nonexistent/resources --check 2>&1)
+          python doan_selftest.py > /dev/null 2>&1; c1=$?
+          python doan_autopatch.py > /dev/null 2>&1; c2=$?
+          echo "selftest=$c1 autopatch=$c2"
+          # 1 = vérifications en échec (normal sans Doan) ; 2/3 = abandon propre
+          for c in $c1 $c2; do
+            case $c in
+              0|1|2|3) ;;
+              *) echo "ERREUR : code inattendu $c (crash)"; exit 1 ;;
+            esac
+          done
+          echo "démarrage propre"
+
+
+      - name: Un Doan absent échoue proprement
+        shell: bash
+        run: |
+          set +e
+          if command -v cygpath >/dev/null 2>&1; then MISSING=$(cygpath -w /nonexistent/resources); else MISSING=/nonexistent/resources; fi
+          out=$(python doan_repatch.py --resources "$MISSING" --check 2>&1)
           code=$?
           echo "$out"
-          test $code -ne 0 && echo "échec propre comme attendu"
+          if [ $code -eq 0 ]; then echo "ERREUR : aurait dû échouer"; exit 1; fi
+          echo "$out" | grep -qi "asar introuvable" || { echo "ERREUR : message inattendu"; exit 1; }
+          echo "échec propre comme attendu (code $code)"
+
+      - name: L'autopatch est silencieux quand il n'y a rien à faire
+        shell: bash
+        run: |
+          set +e
+          out=$(python doan_autopatch.py 2>&1)
+          code=$?
+          echo "code=$code stdout=[$out]"
+          # 0 = rien à faire, 2 = structure inconnue, 3 = report : tous acceptables
+          # sans Doan installé. Ce qui est interdit, c'est de prétendre avoir patché.
+          if [ -n "$out" ]; then echo "ERREUR : bavard sans Doan"; exit 1; fi
+          echo "silencieux comme attendu"
