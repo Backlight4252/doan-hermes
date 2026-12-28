@@ -8,6 +8,10 @@ on:
 jobs:
   syntax:
     runs-on: ${{ matrix.os }}
+    # macOS est vérifié mais ne bloque pas : GitHub n'arrive pas toujours à
+    # attribuer un runner arm64 (« not acquired by Runner of type hosted »),
+    # et une pénurie d'hébergement ne dit rien de la qualité du code.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
