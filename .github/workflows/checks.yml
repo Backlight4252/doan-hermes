@@ -8,14 +8,15 @@ on:
 jobs:
   syntax:
     runs-on: ${{ matrix.os }}
-    # macOS est vérifié mais ne bloque pas : GitHub n'arrive pas toujours à
-    # attribuer un runner arm64 (« not acquired by Runner of type hosted »),
-    # et une pénurie d'hébergement ne dit rien de la qualité du code.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    # macOS n'est pas dans la matrice : GitHub n'attribue pas de runner arm64
+    # (« The job was not acquired by Runner of type hosted even after multiple
+    # attempts »), et un job qui ne démarre jamais ne teste rien tout en
+    # bloquant le run. Le code reste portable macOS (chemins, verrous, fuses) ;
+    # il n'est simplement pas vérifié ici. Une PR macOS est bienvenue.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@v4

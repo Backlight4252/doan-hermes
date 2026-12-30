@@ -262,6 +262,8 @@ doan-hermes/
 
 Testé sur **Doan 0.1.57** (Windows 11). La structure investiguée est celle de cette version ; les mécanismes décrits (tables d'agent, profil dédié, mapping ACP) sont stables dans l'application mais peuvent évoluer sans préavis.
 
+La CI vérifie la syntaxe et le contrat des scripts sur Linux et Windows (Python 3.10 et 3.13). **macOS n'est pas couvert par la CI** — GitHub n'y attribue pas de runner de façon fiable, et un job qui ne démarre pas ne teste rien. Le code gère les chemins macOS, mais il n'est pas vérifié automatiquement : les rapports de diagnostic venant d'un Mac sont particulièrement utiles.
+
 Contributions bienvenues, en particulier les rapports de diagnostic sur d'autres versions et d'autres systèmes.
 
 ## Licence
