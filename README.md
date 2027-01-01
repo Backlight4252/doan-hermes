@@ -222,6 +222,8 @@ Le patcheur ne dépend d'aucune version de Doan en particulier, mais distingue d
 - **essentiels** — `PROVIDERS`, `MAC_AUTH`, `ACP`, `readUsage`, le branchement de l'usage. S'ils manquent, Hermes ne peut pas exister : le patch s'arrête **sans rien modifier**.
 - **optionnels** — logos, noms affichés, URL d'installation, ordre des modes. S'ils manquent, le patch continue en le signalant : une table reformatée par une nouvelle version ne casse pas toute l'intégration.
 
+Le bundler renomme les tables en collision de nom (`PLACES` devient `PLACES$2`) et les déplace d'un fichier à l'autre selon les versions : `MCP_CONFIG_PATHS` vit dans `out/renderer/assets/index-*.js` en 0.1.57 et dans `themePaint-*.js` en 0.1.64. Le patcheur tolère les deux — une table absente d'un fichier mais présente dans l'autre n'est pas un manque.
+
 C'est ce qui permet de couvrir plusieurs versions de Doan sans liste figée. Quand une version change la structure au point de déplacer un repère essentiel, l'issue « Nouvelle version de Doan à supporter » sert à l'ajouter.
 
 ## Désinstallation
@@ -263,7 +265,7 @@ doan-hermes/
 
 ## État
 
-Testé sur **Doan 0.1.57** (Windows 11). La structure investiguée est celle de cette version ; les mécanismes décrits (tables d'agent, profil dédié, mapping ACP) sont stables dans l'application mais peuvent évoluer sans préavis.
+Testé sur **Doan 0.1.64** (Windows 11) ; 0.1.57 reste couvert par le même patcheur. La structure investiguée est celle de cette version ; les mécanismes décrits (tables d'agent, profil dédié, mapping ACP) sont stables dans l'application mais peuvent évoluer sans préavis.
 
 La CI vérifie la syntaxe et le contrat des scripts sur Linux et Windows (Python 3.10 et 3.13). **macOS n'est pas couvert par la CI** — GitHub n'y attribue pas de runner de façon fiable, et un job qui ne démarre pas ne teste rien. Le code gère les chemins macOS, mais il n'est pas vérifié automatiquement : les rapports de diagnostic venant d'un Mac sont particulièrement utiles.
 

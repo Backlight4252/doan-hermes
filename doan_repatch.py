@@ -31,6 +31,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -113,14 +114,16 @@ def _locate(text: str, decl: str) -> tuple[int, int] | None:
 
     Accepte `var NAME = {`, `const NAME = [`, et les variantes `NAME = {`
     (le préfixe var/const/let est optionnel dans la recherche).
+
+    Le bundler renomme les tables en collision de nom (`PLACES` devient
+    `PLACES$2` quand deux modules déclarent la même) : sans ce suffixe toléré,
+    la table est déclarée « introuvable » alors qu'elle est bien là, renommée.
     """
     name = decl.split("=")[0].strip()
-    for prefix in ("var ", "const ", "let ", ""):
-        needle = f"{prefix}{name} ="
-        i = text.find(needle)
-        if i < 0:
-            continue
-        j = i + len(needle)
+    pattern = re.compile(r"(?:var |const |let )?" + re.escape(name) + r"(?:\$\d+)? =(?!=)")
+    for m in pattern.finditer(text):
+        i = m.start()
+        j = m.end()
         while j < len(text) and text[j] in " \t\r\n":
             j += 1
         if j >= len(text) or text[j] not in "{[":
@@ -365,6 +368,15 @@ def patch_main(text: str) -> tuple[str, list[str], list[str]]:
         # entrée suffit.
         ("MCP_PROVIDERS", lambda t: ensure_array_item(t, "MCP_PROVIDERS", '"hermes"'),
          "MCP_PROVIDERS"),
+        # SHAPES décrit comment chaque provider range les en-têtes d'un serveur
+        # MCP ; `SHAPES[provider]` est lu sans garde, donc absent = ReferenceError
+        # au premier serveur listé. Héritée de Copilot, qui range comme Hermes.
+        ("SHAPES", lambda t: ensure_key(
+            t, "SHAPES",
+            'hermes: {\n\t\theaders: "headers",\n\t\ttyped: false,\n\t\tstrings: [],\n'
+            '\t\tseconds: [],\n\t\tkeepEnabled: true\n\t}',
+            "hermes"),
+         "SHAPES"),
     ]
 
     for label, fn, marker in steps:
@@ -506,6 +518,17 @@ def patch_theme(text: str) -> tuple[str, list[str], list[str]]:
         'hermes: "Asks before edits and commands unless allowed"', "hermes")
     (done if st == "applied" else missing if st.startswith("missing") else []).append("ASK_FIRST")
 
+    # PLACES et MCP_CONFIG_PATHS vivent parfois dans l'autre bundle (le renderer
+    # themePaint en 0.1.57, le chunk index en 0.1.64). Une table absente d'ici
+    # n'est pas un manque : c'est l'autre fichier qui la porte.
+    text, st = ensure_key(text, "PLACES", PLACES_HERMES, "hermes")
+    if st == "applied":
+        done.append("PLACES")
+
+    text, st = ensure_key(text, "MCP_CONFIG_PATHS", 'hermes: ".hermes/mcp_config.json"', "hermes")
+    if st == "applied":
+        done.append("MCP_CONFIG_PATHS")
+
     return text, done, missing
 
 
@@ -513,7 +536,11 @@ def patch_index(text: str) -> tuple[str, list[str], list[str]]:
     done: list[str] = []
     missing: list[str] = []
     text, st = ensure_key(text, "MCP_CONFIG_PATHS", 'hermes: ".hermes/mcp_config.json"', "hermes")
-    (done if st == "applied" else missing if st.startswith("missing") else []).append("MCP_CONFIG_PATHS")
+    # Absente de ce fichier n'est pas un manque : en 0.1.64 la table a déménagé
+    # dans le bundle du thème, où patch_theme l'a déjà remplie. La signaler
+    # ferait croire à une intégration incomplète alors que Doan la reçoit.
+    if st == "applied":
+        done.append("MCP_CONFIG_PATHS")
     return text, done, missing
 
 
