@@ -27,7 +27,7 @@ jobs:
       - name: Compilation de tous les scripts
         shell: bash
         run: |
-          python -m py_compile install.py doan_repatch.py doan_autopatch.py doan_selftest.py
+          python -m py_compile install.py doan_repatch.py doan_autopatch.py doan_selftest.py report.py
           echo "syntaxe OK"
 
       # Chaque script est une CLI : on teste son contrat observable, pas un
@@ -38,6 +38,7 @@ jobs:
         run: |
           python doan_repatch.py --help
           python install.py --help
+          python report.py --help
 
       # doan_selftest.py et doan_autopatch.py sont conçus pour un cron : ils
       # n'ont pas d'interface en ligne de commande et s'exécutent directement.

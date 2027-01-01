@@ -42,6 +42,8 @@ from pathlib import Path
 # Où trouver Doan, selon la plateforme
 # ---------------------------------------------------------------------------
 
+ISSUE_URL = "https://github.com/Backlight4252/doan-hermes/issues/new/choose"
+
 CANDIDATES = [
     r"%LOCALAPPDATA%\Programs\doan-app\resources",
     r"%LOCALAPPDATA%\doan-app\resources",
@@ -278,6 +280,57 @@ async function hermesTokensUsage(lease, options, now) {
 '''
 
 
+# ---------------------------------------------------------------------------
+# Tables d'agent absentes du bundle : elles pilotent les fonctionnalités que le
+# site promet pour tous les agents (skill `doan` par agent, sandbox d'écriture,
+# encart d'installation, commandes slash).
+# ---------------------------------------------------------------------------
+
+# PLACES : où l'app installe le skill `doan` pour chaque agent. Sans entrée,
+# `globalSetupPlan` lève sur un index indéfini et le skill n'est jamais lié :
+# Hermes n'a alors aucune connaissance de Doan dans son terminal.
+PLACES_HERMES = """\t\tbase: "",
+\t\tfiles: ["AGENTS.md", ".hermes/AGENTS.md"],
+\t\tskillDirs: [".hermes/skills", ".agents/skills"],
+\t\tdirs: []"""
+
+# AGENT_WRITES : périmètre d'écriture accordé à l'agent (sandbox macOS).
+# `folder` vide = le profil entier ; les motifs couvrent les fichiers d'état
+# qu'Hermes crée à côté de son exécutable.
+AGENT_WRITES_HERMES = """\thermes: {
+\t\tfolder: "",
+\t\tdirs: ["sessions", "logs", "cache", "plugins", "plugin-data", "cron", "memories"],
+\t\tfiles: ["state.db", "config.yaml", "history.jsonl"],
+\t\tpattern: "\\\\.(db|sqlite)[^/]*$"
+\t}"""
+
+# COMMANDS : encart d'installation affiché quand l'agent n'est pas trouvé.
+COMMANDS_HERMES = """\thermes: {
+\t\tinstall: "pip install hermes-agent",
+\t\tupdate: null
+\t}"""
+
+# COMMAND_ALLOWLIST : commandes slash transmises à l'agent. La liste reprend
+# celles qu'Hermes expose réellement et que Doan sait traduire, plus les
+# candidates qu'il ne faut pas lui envoyer.
+COMMAND_ALLOWLIST_HERMES = """\thermes: {
+\t\tversion: "1.0.0",
+\t\tcommands: [{
+\t\t\tname: "compact",
+\t\t\tdescription: "Compress the conversation to free up context."
+\t\t}, {
+\t\t\tname: "clear",
+\t\t\tdescription: "Clear the conversation history."
+\t\t}, {
+\t\t\tname: "context",
+\t\t\tdescription: ""
+\t\t}, {
+\t\t\tname: "usage",
+\t\t\tdescription: "Show token usage for this session."
+\t\t}]
+\t}"""
+
+
 def patch_main(text: str) -> tuple[str, list[str], list[str]]:
     """Applique les patchs du process principal. Retourne (texte, faits, manquants)."""
     done: list[str] = []
@@ -396,6 +449,29 @@ def patch_main(text: str) -> tuple[str, list[str], list[str]]:
         else:
             missing.append("usage: repère readUsage")
 
+    # Les quatre tables ci-dessous ne cassent rien quand elles manquent : la
+    # fonctionnalité correspondante est simplement absente. Elles restent donc
+    # optionnelles, mais on les ajoute pour atteindre la parité annoncée.
+    for label, table, entry in (
+        ("PLACES", "PLACES", PLACES_HERMES),
+        ("AGENT_WRITES", "AGENT_WRITES", AGENT_WRITES_HERMES),
+        ("COMMANDS", "COMMANDS", COMMANDS_HERMES),
+        ("COMMAND_ALLOWLIST", "COMMAND_ALLOWLIST", COMMAND_ALLOWLIST_HERMES),
+    ):
+        text, status = ensure_key(text, table, entry, "hermes")
+        if status == "applied":
+            done.append(label)
+        elif status.startswith("missing"):
+            missing.append(f"{label}: table introuvable")
+
+    # UNSUPPORTED_COMMANDS liste ce qu'il ne faut jamais transmettre. Hermes
+    # n'a pas de mode plan ni de navigateur : on le traite comme Copilot.
+    located = _locate(text, "UNSUPPORTED_COMMANDS")
+    if located is not None and "hermes" not in text[located[0]:located[1]]:
+        text, status = ensure_key(text, "UNSUPPORTED_COMMANDS", "hermes: TERMINAL_ONLY", "hermes")
+        if status == "applied":
+            done.append("UNSUPPORTED_COMMANDS")
+
     return text, done, missing
 
 
@@ -476,34 +552,94 @@ def run_asar(args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, shell=(sys.platform == "win32"))
 
 
-def read_doan_version(archive: Path) -> str:
+def asar_entries(archive: Path) -> tuple[dict, int]:
+    """En-tête JSON d'une archive asar et l'offset où commencent les données.
+
+    Un asar commence par : taille du pickle (uint32), taille du payload,
+    taille du JSON, puis le JSON. Les données suivent à `8 + taille du pickle`.
+    Lire directement évite d'appeler npx — 40 s de démarrage, et il écrit ses
+    fichiers dans le dossier courant plutôt que sur stdout.
+    """
+    import struct
+
+    with archive.open("rb") as fh:
+        head = fh.read(16)
+        if len(head) < 16:
+            raise ValueError("archive trop courte")
+        size_pickle, _size_payload, json_size = struct.unpack("<3I", head[4:16])
+        if not (0 < json_size <= 64 * 1024 * 1024):
+            raise ValueError("taille d'en-tête invalide")
+        return json.loads(fh.read(json_size).decode("utf-8")), 8 + size_pickle
+
+
+def asar_version(archive: Path) -> str:
     """Version de Doan, lue dans package.json de l'archive.
 
-    `extract-file` écrit le fichier sur stdout ; on retombe sur une extraction
-    complète si la sortie n'est pas du JSON exploitable.
+    Les `offset` de l'en-tête sont des chaînes, pas des entiers : oublier le
+    cast fait échouer l'addition et renvoie « illisible » sans autre explication.
     """
     try:
-        res = run_asar(["extract-file", str(archive), "package.json"])
-    except (OSError, subprocess.SubprocessError):
+        header, base = asar_entries(archive)
+        entry = (header.get("files") or {}).get("package.json") or {}
+        offset = entry.get("offset")
+        if offset is None:
+            return "sans version"
+        with archive.open("rb") as fh:
+            fh.seek(base + int(offset))
+            payload = fh.read(int(entry.get("size") or 0))
+        return str(json.loads(payload.decode("utf-8")).get("version") or "sans version")
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return "illisible"
-    text = (res.stdout or "").strip()
-    if res.returncode == 0 and text:
-        try:
-            return str(json.loads(text).get("version") or "sans version")
-        except json.JSONDecodeError:
-            pass
-    stage = Path(tempfile.mkdtemp(prefix="doan-ver-"))
+
+
+INTEGRATION_MARKERS = (
+    b"HERMES_AUTH = {",          # bloc d'authentification ajouté
+    b"hermesTokensUsage",        # lecteur de consommation
+    b'hermes: "HERMES_HOME"',    # profil dédié
+)
+
+
+def hermes_is_integrated(archive: Path) -> tuple[bool, list[str]]:
+    """Hermes est-il déjà intégré dans cette archive ?
+
+    On cherche les marqueurs directement dans les octets de l'asar : le format
+    concatène les fichiers après un en-tête JSON, donc une chaîne présente dans
+    le code est présente telle quelle dans le binaire. Aucune extraction : une
+    fraction de seconde sur 32 Mo.
+
+    C'est ce qui évite de re-patcher une version déjà patchée — celle publiée
+    en release, ou une installation faite depuis l'artefact pré-patché.
+    """
     try:
-        res = run_asar(["extract", str(archive), str(stage)])
-        pkg = stage / "package.json"
-        if pkg.exists():
-            try:
-                return str(json.loads(pkg.read_text(encoding="utf-8", errors="replace")).get("version") or "sans version")
-            except json.JSONDecodeError:
-                return "illisible"
-        return "introuvable"
-    finally:
-        shutil.rmtree(stage, ignore_errors=True)
+        blob = archive.read_bytes()
+    except OSError:
+        return False, []
+    found = [m.decode() for m in INTEGRATION_MARKERS if m in blob]
+    return len(found) == len(INTEGRATION_MARKERS), found
+
+
+def asar_read(archive: Path, member: str) -> str | None:
+    """Lit un fichier de l'archive par son offset, sans l'extraire.
+
+    `member` est un chemin d'archive (`out/main/index.js`), pas une clé plate :
+    l'en-tête est un arbre, chaque dossier étant un nœud `{"files": {...}}`. Ne
+    chercher qu'à la racine renvoie `None` pour tout fichier rangé dans un
+    dossier, d'où des sections entières en « FICHIER ILLISIBLE ».
+    """
+    try:
+        header, base = asar_entries(archive)
+        node: dict = header
+        for part in member.strip("/").split("/"):
+            node = (node.get("files") or {}).get(part) or {}
+        entry = node
+        offset = entry.get("offset")
+        if offset is None:
+            return None
+        with archive.open("rb") as fh:
+            fh.seek(base + int(offset))
+            return fh.read(int(entry.get("size") or 0)).decode("utf-8", "surrogateescape")
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None
 
 
 def collect_report(resources: Path) -> str:
@@ -511,6 +647,9 @@ def collect_report(resources: Path) -> str:
 
     Aucun secret n'est inclus : ni clé API, ni contenu de conversation, ni nom
     d'utilisateur. Seulement des faits techniques sur le bundle et l'environnement.
+
+    La lecture se fait par offset dans l'asar : aucun npx, donc un rapport
+    quasi instantané même sur 32 Mo.
     """
     import platform
 
@@ -525,48 +664,57 @@ def collect_report(resources: Path) -> str:
     add("Généré le", time.strftime("%Y-%m-%d %H:%M:%S"))
     add("Système", f"{platform.system()} {platform.release()} ({platform.machine()})")
     add("Python", platform.python_version())
-    add("Script", Path(__file__).name)
     add("Dossier resources", str(resources))
     add("app.asar présent", archive.exists())
     if archive.exists():
         add("app.asar taille", f"{archive.stat().st_size:,} o")
         add("app.asar sha256", sha256(archive)[:32])
+        add("version de Doan", asar_version(archive))
+        integrated, found = hermes_is_integrated(archive)
+        add("Hermes déjà intégré", "oui" if integrated else f"non ({len(found)}/3 marqueurs)")
     backup = resources / "app.asar.original"
     add("sauvegarde présente", backup.exists())
     if backup.exists():
         add("sauvegarde taille", f"{backup.stat().st_size:,} o")
 
-    # version de Doan, lue dans package.json de l'archive
-    version = "inconnue"
-    stage = Path(tempfile.mkdtemp(prefix="doan-report-"))
-    try:
-        if archive.exists():
-            shutil.copy2(archive, stage / "app.asar")
-            if (resources / "app.asar.unpacked").is_dir():
-                shutil.copytree(resources / "app.asar.unpacked", stage / "app.asar.unpacked")
-            version = read_doan_version(stage / "app.asar")
-            add("version de Doan", version)
-
-            res = run_asar(["extract", str(stage / "app.asar"), str(stage / "x")])
-            if res.returncode != 0:
-                add("extraction", f"ÉCHEC — {res.stderr.strip()[:120]}")
+    if archive.exists():
+        lines.append("")
+        lines.append("## Repères dans le bundle")
+        for logical, fn, member in (
+            (MAIN, patch_main, "out/main/index.js"),
+            (THEME, patch_theme, None),
+            (INDEX, patch_index, None),
+        ):
+            if member:
+                text = asar_read(archive, member)
             else:
-                lines.append("")
-                lines.append("## Repères dans le bundle")
-                for logical, fn in ((MAIN, patch_main), (THEME, patch_theme), (INDEX, patch_index)):
-                    path = resolve(logical, stage / "x")
-                    if path is None:
-                        add(f"{logical.split('/')[-1]}", "FICHIER ABSENT")
-                        continue
-                    text = path.read_text(encoding="utf-8", errors="surrogateescape")
-                    _updated, done, missing = fn(text)
-                    add(f"{path.name}", f"{len(done)} repère(s) trouvé(s), {len(missing)} manquant(s)")
-                    for m in missing:
-                        lines.append(f"    MANQUANT  {m}")
-    finally:
-        shutil.rmtree(stage, ignore_errors=True)
+                text = None
+                try:
+                    header, _base = asar_entries(archive)
+                    prefix = "themePaint-" if logical == THEME else "index-"
+                    folder = (header.get("files") or {}).get("out", {}).get("files", {})
+                    folder = (folder.get("renderer") or {}).get("files", {})
+                    folder = (folder.get("assets") or {}).get("files", {})
+                    name = next((n for n in folder if n.startswith(prefix) and n.endswith(".js")), None)
+                    if name:
+                        text = asar_read(archive, f"out/renderer/assets/{name}")
+                except (OSError, ValueError):
+                    text = None
+            if text is None:
+                add(logical, "FICHIER ILLISIBLE")
+                continue
+            _updated, done, missing = fn(text)
+            name = member or logical.split("/")[-1]
+            if not done and not missing:
+                # Le patcheur ne signale aucun repère à ajouter : le fichier est
+                # déjà conforme. Écrire « 0 repère(s) trouvé(s) » laisse croire à
+                # une extraction ratée.
+                add(name, f"intégration en place ({len(text):,} o lus)")
+            else:
+                add(name, f"{len(done)} repère(s) à ajouter, {len(missing)} manquant(s)")
+            for m in missing:
+                lines.append(f"    MANQUANT  {m}")
 
-    # outils externes
     lines.append("")
     lines.append("## Environnement")
     add("npx", shutil.which("npx") or "ABSENT")
@@ -580,10 +728,8 @@ def collect_report(resources: Path) -> str:
     exe = resources.parent / ("Doan.exe" if sys.platform == "win32" else "Doan")
     add("exécutable Doan", str(exe) if exe.exists() else "ABSENT")
     if exe.exists():
-        fuses = read_fuses_safe(exe)
-        add("fuse intégrité asar", fuses)
+        add("fuse intégrité asar", read_fuses_safe(exe))
 
-    # état du patcheur
     state = Path.home() / ".doan-hermes" / "state.json"
     add("état du patcheur", "présent" if state.exists() else "absent")
     if state.exists():
@@ -594,8 +740,8 @@ def collect_report(resources: Path) -> str:
             add("dernier patch", "state.json illisible")
 
     lines.append("")
-    lines.append("Copie ce bloc dans une issue GitHub : il contient tout le nécessaire")
-    lines.append("pour reproduire ou comprendre le problème, et aucun secret.")
+    lines.append("Aucun secret dans ce rapport. Colle-le dans une issue :")
+    lines.append(f"{ISSUE_URL}")
     return "\n".join(lines)
 
 
@@ -653,12 +799,6 @@ def main() -> int:
         log(state, "asar d'origine restauré", args.quiet)
         return 0
 
-    # `--check` promet de ne rien modifier : la sauvegarde est une écriture,
-    # donc elle attend le passage qui patche vraiment.
-    if not backup.exists() and not args.check:
-        shutil.copy2(archive, backup)
-        log(state, "sauvegarde app.asar.original créée", args.quiet)
-
     digest = sha256(archive)
     previous = {}
     if stamp.exists():
@@ -666,9 +806,32 @@ def main() -> int:
             previous = json.loads(stamp.read_text(encoding="utf-8"))
         except json.JSONDecodeError:
             previous = {}
-    if previous.get("patched_sha256") == digest and not args.force and not args.check:
-        log(state, "déjà patché, rien à faire", args.quiet)
-        return 0
+
+    # Deux façons de savoir qu'il n'y a rien à faire, et elles ne se recouvrent
+    # pas : l'empreinte enregistrée couvre une installation patchée *par nous*,
+    # la lecture de l'archive couvre une version reçue déjà patchée (release
+    # pré-patchée, copie d'une autre machine, state.json effacé). Sans la
+    # seconde, on repatacherait une application qui fonctionne déjà.
+    if not args.force:
+        if previous.get("patched_sha256") == digest:
+            log(state, "déjà patché, rien à faire", args.quiet)
+            return 0
+        integrated, found = hermes_is_integrated(archive)
+        if integrated:
+            if not args.quiet:
+                print("Hermes est déjà intégré à cette version de Doan.")
+                print("Rien à patcher. (--force pour réappliquer quand même)")
+                print()
+                print("Diagnostic impossible ? " + ISSUE_URL)
+            log(state, "intégration déjà présente, rien à faire", args.quiet)
+            return 0
+
+    # La sauvegarde est une écriture : elle n'a lieu que si on patche vraiment.
+    # `--check` promet de ne rien modifier, et une version déjà intégrée n'a
+    # rien à sauvegarder.
+    if not backup.exists() and not args.check:
+        shutil.copy2(archive, backup)
+        log(state, "sauvegarde app.asar.original créée", args.quiet)
 
     work = Path(tempfile.mkdtemp(prefix="doan-patch-"))
     patched_archive = work.parent / (work.name + ".asar")

@@ -1,0 +1,38 @@
+doan-hermes
+===========
+
+Ce dépôt contient des outils qui adaptent l'application Doan (design CLI et
+éditeur de canvases) pour qu'elle accepte Hermes Agent comme sixième agent.
+
+Ce projet est indépendant : il n'est ni édité, ni approuvé, ni soutenu par
+l'auteur de Doan.
+
+
+Doan
+----
+
+Doan est développé par SinhyeokKang et publié sous licence Apache-2.0
+(https://github.com/SinhyeokKang/doan-design). L'application elle-même n'est
+pas distribuée ici.
+
+Aucun code source, aucun binaire, aucun logo et aucune marque de Doan n'est
+redistribué par ce dépôt, et aucun de ces éléments n'est revendiqué.
+
+Les scripts fournis ici ne contiennent aucune partie de Doan : ils modifient
+uniquement l'archive `app.asar` présente sur la machine de l'utilisateur,
+laquelle est produite par l'installeur officiel de Doan. Une copie de
+l'archive d'origine est conservée (`app.asar.original`) pour que la
+modification reste réversible à tout moment.
+
+Le texte de la licence Apache-2.0, applicable à Doan, est disponible à
+l'adresse https://www.apache.org/licenses/LICENSE-2.0.
+
+
+Licence de ce dépôt
+-------------------
+
+MIT — voir LICENSE. Elle couvre les scripts de ce dépôt, pas l'application
+Doan elle-même.
+
+Hermes Agent est développé par Nous Research
+(https://github.com/NousResearch/hermes-agent) et n'est pas inclus ici.

@@ -117,6 +117,8 @@ Sans Hermes, mettez `doan_autopatch.py` en tâche planifiée système.
 | `python doan_selftest.py --verbose` | détail des vérifications |
 | `python doan_repatch.py --report` | diagnostic partageable, sans aucun secret |
 | `python doan_repatch.py --report FICHIER` | écrit le diagnostic dans un fichier |
+| `python report.py` | ouvre une issue pré-remplie, catégorie + diagnostic inclus |
+| `python report.py --print` | affiche juste l'URL, sans ouvrir le navigateur |
 
 Tous les scripts acceptent `--state DIR` pour changer le dossier d'état (défaut `~/.doan-hermes`).
 
@@ -251,6 +253,7 @@ doan-hermes/
 ├── doan_selftest.py       auto-test invisible
 ├── README.md
 ├── LICENSE
+├── NOTICE
 └── .gitignore
 ```
 
@@ -268,4 +271,6 @@ Contributions bienvenues, en particulier les rapports de diagnostic sur d'autres
 
 ## Licence
 
-MIT — voir [LICENSE](LICENSE).
+MIT — voir [LICENSE](LICENSE), et [NOTICE](NOTICE) pour les mentions relatives
+à Doan (Apache-2.0, © SinhyeokKang) : aucune partie de l'application n'est
+distribuée ici, les scripts modifient l'archive installée sur ta machine.

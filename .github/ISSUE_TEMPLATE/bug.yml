@@ -1,26 +1,28 @@
-name: Bug d'installation ou de fonctionnement
-description: Quelque chose ne marche pas — joins le rapport de diagnostic
+name: Quelque chose ne marche pas
+description: Un problème d'installation, d'affichage ou d'utilisation — joins le rapport de diagnostic
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Merci de prendre le temps de décrire le problème.
+        **Le plus simple :** lance `python report.py` à côté du patcheur. Il
+        choisit la catégorie, ouvre une issue déjà remplie avec le diagnostic et
+        ne te laisse que ta phrase à écrire.
 
-        **Avant d'envoyer**, génère un rapport de diagnostic : il contient tout
-        ce qui est nécessaire pour comprendre un échec, et aucun secret.
+        À la main, il faut joindre la sortie de :
 
         ```
         python doan_repatch.py --report
         ```
 
-        Colle la sortie dans le champ prévu plus bas.
+        Elle contient tout ce qui est nécessaire pour comprendre un échec, et
+        aucun secret : ni clé API, ni conversation, ni nom d'utilisateur.
 
   - type: input
     id: doan-version
     attributes:
       label: Version de Doan
-      description: Visible dans Doan → Settings → About, ou dans le rapport de diagnostic
+      description: Doan → Settings → About, ou la ligne « version de Doan » du rapport
       placeholder: "0.1.57"
     validations:
       required: true
@@ -29,25 +31,24 @@ body:
     id: os
     attributes:
       label: Système
-      placeholder: "Windows 11 · macOS 15 · Ubuntu 24.04"
+      placeholder: "Windows 11 · Ubuntu 24.04"
     validations:
       required: true
 
   - type: dropdown
     id: stage
     attributes:
-      label: À quel moment ça bloque ?
+      label: Où ça bloque ?
+      description: Une seule case. Si tu hésites, « Autre » — le rapport tranchera.
       options:
-        - L'installation (install.py)
-        - Le patch (doan_repatch.py)
-        - Doan affiche "Models unavailable"
-        - Doan affiche "Doan doesn't support this version"
-        - Doan affiche "Expired without an answer"
-        - Doan affiche "Couldn't check your connections"
-        - Doan affiche "Hermes usage unavailable"
-        - Doan refuse de démarrer (intégrité asar)
-        - La fenêtre est vide ou noire
-        - Une conversation ne s'enchaîne pas
+        - L'installation ou le patch (install.py, doan_repatch.py)
+        - Doan refuse de démarrer (intégrité de l'archive, fenêtre blanche)
+        - L'agent n'apparaît pas, ou son statut est faux
+        - Aucun modèle proposé, ou « doesn't support this version »
+        - Les éditions demandent une permission qui expire
+        - La consommation de tokens ne s'affiche pas
+        - Les connecteurs MCP ou les skills ne sont pas vus
+        - Un canvas s'affiche mal
         - Autre
     validations:
       required: true
@@ -56,7 +57,7 @@ body:
     id: report
     attributes:
       label: Rapport de diagnostic
-      description: Sortie de `python doan_repatch.py --report`
+      description: Sortie complète de `python doan_repatch.py --report`, sans rien retirer
       render: shell
     validations:
       required: true
@@ -65,5 +66,6 @@ body:
     id: expected
     attributes:
       label: Ce que tu attendais
+      description: Une ou deux phrases suffisent
     validations:
       required: false

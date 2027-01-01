@@ -1,13 +1,14 @@
-name: Nouvelle version de Doan à supporter
-description: Une mise à jour de Doan a cassé l'intégration
+name: Une nouvelle version de Doan casse l'intégration
+description: Le patcheur refuse de s'appliquer après une mise à jour de Doan
 labels: ["compatibilité"]
 body:
   - type: markdown
     attributes:
       value: |
-        Le patch refuse de s'appliquer quand il ne reconnaît plus la structure du
-        bundle — c'est volontaire : il préfère ne rien faire plutôt que produire
-        une application cassée.
+        Le patcheur refuse de s'appliquer quand il ne reconnaît plus la structure
+        du bundle. C'est volontaire : il préfère ne rien faire plutôt que
+        produire une application cassée. Ce formulaire sert à relever ce qui a
+        changé pour la supporter.
 
   - type: input
     id: version
@@ -18,19 +19,19 @@ body:
       required: true
 
   - type: textarea
-    id: report
+    id: message
     attributes:
-      label: Rapport de diagnostic
-      description: Sortie de `python doan_repatch.py --report`
+      label: Message exact du patcheur
+      description: La liste des repères « essentiels introuvables », telle quelle
       render: shell
     validations:
       required: true
 
   - type: textarea
-    id: message
+    id: report
     attributes:
-      label: Message exact du patcheur
-      description: La liste des repères "essentiels introuvables"
+      label: Rapport de diagnostic
+      description: Sortie de `python doan_repatch.py --report`
       render: shell
     validations:
       required: true
